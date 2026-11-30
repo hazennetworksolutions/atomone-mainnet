@@ -3,7 +3,7 @@
 # ⚛️ AtomOne Mainnet Full Node & Validator Setup Guide
 
 **A complete guide to running an AtomOne mainnet full node and registering as a validator**  
-*System preparation, binary installation, Cosmovisor setup, snapshot sync, and validator creation — step by step.*
+*System preparation, binary installation, Cosmovisor setup, snapshot or state sync, and validator creation — step by step.*
 
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04+-E95420?style=flat-square&logo=ubuntu&logoColor=white)](https://ubuntu.com)
 [![AtomOne](https://img.shields.io/badge/AtomOne-Mainnet-6B7CFF?style=flat-square)](https://atom.one)
@@ -69,6 +69,13 @@ Public endpoints operated by HazenNetworkSolutions:
 |---|---|
 | RPC | `https://atomone-mainnet-rpc.hazennetworksolutions.com` |
 | REST API | `https://atomone-mainnet-api.hazennetworksolutions.com` |
+| gRPC | `atomone-mainnet-grpc.hazennetworksolutions.com:443` |
+| WebSocket | `wss://atomone-mainnet-rpc.hazennetworksolutions.com/websocket` |
+| Seed | `000ed3c4e4246ced484feafa28bf13be5b5b7605@atomone-mainnet-seed.hazennetworksolutions.com:27666` |
+| Peer | `477865a63ed04b5afed717b48a08501da6609a6c@atomone-mainnet-peer.hazennetworksolutions.com:27656` |
+| Snapshot | https://server-3.hazennetworksolutions.com/atomone-mainnet/ (pruned, daily) |
+| State Sync | `https://atomone-mainnet-rpc.hazennetworksolutions.com:443` |
+| Address Book | https://server-3.hazennetworksolutions.com/atomone-mainnet/addrbook.json |
 | Explorer | https://explorer.hazennetworksolutions.com/atomone-mainnet/ |
 | GitHub | https://github.com/atomone-hub/atomone |
 
@@ -92,7 +99,7 @@ df -h                   # Minimum 500 GB free disk
 
 ```bash
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y curl git wget htop tmux build-essential jq make lz4 gcc unzip
+sudo apt install -y curl git wget htop tmux build-essential jq make zstd gcc unzip
 ```
 
 ---
@@ -250,10 +257,10 @@ wget -O $HOME/.atomone/config/genesis.json \
   https://atomone.fra1.digitaloceanspaces.com/atomone-1/genesis.json
 
 wget -O $HOME/.atomone/config/addrbook.json \
-  https://server-3.itrocket.net/mainnet/atomone/addrbook.json
+  https://server-3.hazennetworksolutions.com/atomone-mainnet/addrbook.json
 ```
 
-> The address book is refreshed regularly by [ITRocket](https://itrocket.net).
+> The address book is exported every hour from the HazenNetworkSolutions AtomOne RPC node.
 
 Verify genesis checksum:
 
@@ -317,34 +324,131 @@ sed -i -e "s/^indexer *=.*/indexer = \"null\"/" $HOME/.atomone/config/config.tom
 ## Step 10 — Configure Seeds and Peers
 
 ```bash
-SEEDS="8542cd7e6bf9d260fef543bc49e59be5a3fa9074@seed.publicnode.com:26656,f19d9e0f8d48119aa4cafde65de923ae2c29181a@atomone-mainnet-seed.itrocket.net:61656,258f523c96efde50d5fe0a9faeea8a3e83be22ca@seed.atomone-1.atomone.aviaone.com:10293,57e11247cd5c12420c37e68fe3157bc51ca84ca3@mainnet.seednode.citizenweb3.com:26756,08bc9afd0cac4ae6cf8f1877920b0cc7e58a6f42@seeds.tendermint.roomit.xyz:40011"
-PEERS="57e11247cd5c12420c37e68fe3157bc51ca84ca3@78.46.79.242:26756,eec666a28728bad46a31fd352cc61bc5998efc1d@116.202.156.139:26706,13745b16a6e037d9282c7d77980f05f20c4cbd41@mainnet-atomone.konsortech.xyz:12656,515ceece87f911801d53ebb873ac1cf7ead53f3e@rpc.atomone.indonode.net:30656,2633ca24776531e8c6a948a6a0d56a83bda02354@atomone-mainnet-peer.oshvank.xyz:55656,94341185b259fee57dad87ff6261d224e8c92fd9@195.201.160.23:15656,6ec1488c456256ad56946ccd4c5adb8c5c433f63@5.9.95.101:30656"
+SEEDS="000ed3c4e4246ced484feafa28bf13be5b5b7605@atomone-mainnet-seed.hazennetworksolutions.com:27666,8542cd7e6bf9d260fef543bc49e59be5a3fa9074@seed.publicnode.com:26656,f19d9e0f8d48119aa4cafde65de923ae2c29181a@atomone-mainnet-seed.itrocket.net:61656,258f523c96efde50d5fe0a9faeea8a3e83be22ca@seed.atomone-1.atomone.aviaone.com:10293,57e11247cd5c12420c37e68fe3157bc51ca84ca3@mainnet.seednode.citizenweb3.com:26756,08bc9afd0cac4ae6cf8f1877920b0cc7e58a6f42@seeds.tendermint.roomit.xyz:40011"
+PEERS="477865a63ed04b5afed717b48a08501da6609a6c@atomone-mainnet-peer.hazennetworksolutions.com:27656,57e11247cd5c12420c37e68fe3157bc51ca84ca3@78.46.79.242:26756,eec666a28728bad46a31fd352cc61bc5998efc1d@116.202.156.139:26706,13745b16a6e037d9282c7d77980f05f20c4cbd41@mainnet-atomone.konsortech.xyz:12656,515ceece87f911801d53ebb873ac1cf7ead53f3e@rpc.atomone.indonode.net:30656,2633ca24776531e8c6a948a6a0d56a83bda02354@atomone-mainnet-peer.oshvank.xyz:55656,94341185b259fee57dad87ff6261d224e8c92fd9@195.201.160.23:15656,6ec1488c456256ad56946ccd4c5adb8c5c433f63@5.9.95.101:30656"
 
 sed -i -e "/^\[p2p\]/,/^\[/{s/^[[:space:]]*seeds *=.*/seeds = \"$SEEDS\"/}" \
        -e "/^\[p2p\]/,/^\[/{s/^[[:space:]]*persistent_peers *=.*/persistent_peers = \"$PEERS\"/}" \
        $HOME/.atomone/config/config.toml
 ```
 
-> Seeds and peers are taken from the [Cosmos Chain Registry](https://github.com/cosmos/chain-registry) and [atomone-hub/networks](https://github.com/atomone-hub/networks/tree/master/atomone-1).
+> The first seed and the first peer are run by HazenNetworkSolutions (the peer is the AtomOne RPC node that also serves state sync snapshots). The others are taken from the [Cosmos Chain Registry](https://github.com/cosmos/chain-registry) and [atomone-hub/networks](https://github.com/atomone-hub/networks/tree/master/atomone-1).
 
 ---
 
 ## Step 11 — Sync the Node
 
-AtomOne has gone through several chain upgrades, so syncing from genesis means running every historical binary in turn (see [atomone-hub/networks](https://github.com/atomone-hub/networks/tree/master/atomone-1)). The fastest way to join is a recent pruned snapshot (~1.6 GB, provided by [ITRocket](https://itrocket.net) and refreshed every few hours):
+AtomOne has gone through several chain upgrades, so syncing from genesis means running every historical binary in turn (see [atomone-hub/networks](https://github.com/atomone-hub/networks/tree/master/atomone-1)). Instead, start from a recent snapshot or use state sync. Choose **one** of the options below.
+
+> ⚠️ On an existing validator, stop the service first (`sudo systemctl stop atomoned`) and always keep your own `priv_validator_state.json` as shown in each option.
+
+### Option A — HazenNetworkSolutions Snapshot (Recommended)
+
+A pruned snapshot (~1.25 GB, `zstd`-compressed) is taken every day at 03:30 UTC from the HazenNetworkSolutions AtomOne RPC node, pruned with [cosmprund](https://github.com/01builders/cosmprund) and published at [server-3.hazennetworksolutions.com/atomone-mainnet](https://server-3.hazennetworksolutions.com/atomone-mainnet/). The archive contains only the `data/` folder (`application.db`, `blockstore.db`, `state.db`, `evidence.db`); AtomOne has no `wasm` folder.
+
+Check the latest snapshot:
 
 ```bash
+curl -s https://server-3.hazennetworksolutions.com/atomone-mainnet/latest.json | jq '{blockHeight, blockTime, sizeBytes, appVersion, sha256}'
+```
+
+> `appVersion` is the binary the snapshot was taken with. It must match the binary installed in Step 4 (`v4.1.0`).
+
+Download and extract (the archive is `zstd`, not `lz4`):
+
+```bash
+sudo systemctl stop atomoned
 cp $HOME/.atomone/data/priv_validator_state.json $HOME/.atomone/priv_validator_state.json.backup
 rm -rf $HOME/.atomone/data
 
-SNAP_NAME=$(curl -s https://server-3.itrocket.net/mainnet/atomone/.current_state.json | jq -r .snapshot_name)
-echo "Snapshot: $SNAP_NAME"
-curl -L https://server-3.itrocket.net/mainnet/atomone/$SNAP_NAME | lz4 -dc - | tar -xf - -C $HOME/.atomone
+curl -fL https://server-3.hazennetworksolutions.com/atomone-mainnet/atomone-1_latest.tar.zst | zstd -dc - | tar -xf - -C $HOME/.atomone
 
 mv $HOME/.atomone/priv_validator_state.json.backup $HOME/.atomone/data/priv_validator_state.json
 ```
 
-> ⚠️ On an existing validator, stop the service first (`sudo systemctl stop atomoned`) and always keep your own `priv_validator_state.json` as shown above.
+> **Verify the checksum (optional).** `latest.json` names the newest snapshot file and its `sha256` (the stable `atomone-1_latest.tar.zst` link points to the same file). To check it before touching `data/`, download the file first (~1.25 GB of extra free disk space needed):
+> ```bash
+> cd $HOME
+> META=$(curl -s https://server-3.hazennetworksolutions.com/atomone-mainnet/latest.json)
+> SNAP_URL=$(echo "$META" | jq -r .url)
+> SNAP_SHA=$(echo "$META" | jq -r .sha256)
+>
+> wget -O atomone-1_snapshot.tar.zst "$SNAP_URL"
+> echo "$SNAP_SHA  atomone-1_snapshot.tar.zst" | sha256sum -c -   # must print: OK
+>
+> sudo systemctl stop atomoned
+> cp $HOME/.atomone/data/priv_validator_state.json $HOME/.atomone/priv_validator_state.json.backup
+> rm -rf $HOME/.atomone/data
+> zstd -dc atomone-1_snapshot.tar.zst | tar -xf - -C $HOME/.atomone
+> mv $HOME/.atomone/priv_validator_state.json.backup $HOME/.atomone/data/priv_validator_state.json
+> rm atomone-1_snapshot.tar.zst
+> ```
+> `index.json` in the same folder lists every snapshot kept on the server with its height and `sha256`.
+
+Refresh the address book (exported every hour from the same RPC node):
+
+```bash
+wget -O $HOME/.atomone/config/addrbook.json \
+  https://server-3.hazennetworksolutions.com/atomone-mainnet/addrbook.json
+```
+
+Then start the node in Step 12 (on an existing node: `sudo systemctl start atomoned`).
+
+### Option B — State Sync
+
+The HazenNetworkSolutions AtomOne RPC node serves state sync snapshots (one every 1,000 blocks, the latest 2 are kept). State sync restores the current application state in a few minutes, but the node keeps no block history from before the snapshot height. Cosmovisor must already point to `upgrades/v4` (Step 4).
+
+Get a trusted height and hash from the HazenNetworkSolutions RPC:
+
+```bash
+STATE_SYNC_RPC="https://atomone-mainnet-rpc.hazennetworksolutions.com:443"
+
+LATEST_HEIGHT=$(curl -s $STATE_SYNC_RPC/block | jq -r .result.block.header.height)
+TRUST_HEIGHT=$(( (LATEST_HEIGHT - 2000) / 1000 * 1000 ))
+TRUST_HASH=$(curl -s "$STATE_SYNC_RPC/block?height=$TRUST_HEIGHT" | jq -r .result.block_id.hash)
+
+echo "Latest height: $LATEST_HEIGHT"
+echo "Trust height:  $TRUST_HEIGHT"
+echo "Trust hash:    $TRUST_HASH"
+```
+
+> The trust height is ~2,000 blocks behind the tip, rounded down to a multiple of 1,000, so it is older than both snapshots the RPC node keeps. `TRUST_HASH` must be a 64-character hex string; if it prints `null`, run the commands again.
+
+Apply the state sync config:
+
+```bash
+sed -i -e "/^\[statesync\]/,/^\[/{s|^enable *=.*|enable = true|;
+s|^rpc_servers *=.*|rpc_servers = \"$STATE_SYNC_RPC,$STATE_SYNC_RPC\"|;
+s|^trust_height *=.*|trust_height = $TRUST_HEIGHT|;
+s|^trust_hash *=.*|trust_hash = \"$TRUST_HASH\"|;
+s|^trust_period *=.*|trust_period = \"168h0m0s\"|;}" $HOME/.atomone/config/config.toml
+```
+
+The snapshot chunks are served over P2P by the HazenNetworkSolutions RPC node, so its peer (`477865a63ed04b5afed717b48a08501da6609a6c@atomone-mainnet-peer.hazennetworksolutions.com:27656`) must be in `persistent_peers`. It is already included in Step 10; check it:
+
+```bash
+grep -q "477865a63ed04b5afed717b48a08501da6609a6c" $HOME/.atomone/config/config.toml && echo "Hazen peer OK" || echo "Hazen peer missing: re-run Step 10"
+```
+
+Clear the old data and keep `priv_validator_state.json`:
+
+```bash
+sudo systemctl stop atomoned
+cp $HOME/.atomone/data/priv_validator_state.json $HOME/.atomone/priv_validator_state.json.backup
+rm -rf $HOME/.atomone/data
+mkdir -p $HOME/.atomone/data
+mv $HOME/.atomone/priv_validator_state.json.backup $HOME/.atomone/data/priv_validator_state.json
+```
+
+Then start the node in Step 12. The log shows `Discovered new snapshot` and `Applied snapshot chunk` lines while state sync runs, and normal block commits after it finishes.
+
+> Right after the snapshot is restored, the node can report `catching_up: false` while it is still a few hundred blocks behind. Compare your height with the public RPC until they match (usually a few minutes):
+> ```bash
+> echo "local:  $(curl -s localhost:${ATOMONE_PORT}657/status | jq -r .result.sync_info.latest_block_height)"
+> echo "public: $(curl -s https://atomone-mainnet-rpc.hazennetworksolutions.com/status | jq -r .result.sync_info.latest_block_height)"
+> ```
+
+> If no snapshot is found within a few minutes, stop the service, run the trust height and hash commands again (the RPC node keeps only its 2 latest snapshots), re-apply the config and start again.
 
 ---
 
