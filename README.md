@@ -3,11 +3,11 @@
 # ⚛️ AtomOne Mainnet Full Node & Validator Setup Guide
 
 **A complete guide to running an AtomOne mainnet full node and registering as a validator**  
-*System preparation, binary installation, Cosmovisor setup, and validator creation — step by step.*
+*System preparation, binary installation, Cosmovisor setup, snapshot sync, and validator creation — step by step.*
 
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04+-E95420?style=flat-square&logo=ubuntu&logoColor=white)](https://ubuntu.com)
 [![AtomOne](https://img.shields.io/badge/AtomOne-Mainnet-6B7CFF?style=flat-square)](https://atom.one)
-[![Version](https://img.shields.io/badge/Node%20Version-v4.0.0-brightgreen?style=flat-square)](https://github.com/atomone-hub/atomone/releases)
+[![Version](https://img.shields.io/badge/Node%20Version-v4.1.0-brightgreen?style=flat-square)](https://github.com/atomone-hub/atomone/releases/tag/v4.1.0)
 [![Chain ID](https://img.shields.io/badge/Chain%20ID-atomone--1-blue?style=flat-square)](https://docs.atom.one)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
@@ -18,14 +18,15 @@
 ---
 
 > **Network:** AtomOne Mainnet (Chain ID: atomone-1)  
-> **Version:** v4.0.0  
-> **Last Updated:** May 2026
+> **Version:** v4.1.0  
+> **Last Updated:** November 2026
 
 ---
 
 ## Table of Contents
 
 - [Hardware Requirements](#hardware-requirements)
+- [Network Endpoints](#network-endpoints)
 - [Step 1 — System Verification](#step-1--system-verification)
 - [Step 2 — System Update and Dependencies](#step-2--system-update-and-dependencies)
 - [Step 3 — Install Go](#step-3--install-go)
@@ -36,9 +37,10 @@
 - [Step 8 — Download Genesis and Addrbook](#step-8--download-genesis-and-addrbook)
 - [Step 9 — Configure Ports, Gas Prices and Pruning](#step-9--configure-ports-gas-prices-and-pruning)
 - [Step 10 — Configure Seeds and Peers](#step-10--configure-seeds-and-peers)
-- [Step 11 — Start the Node](#step-11--start-the-node)
-- [Step 12 — Create a Wallet](#step-12--create-a-wallet)
-- [Step 13 — Register as a Validator](#step-13--register-as-a-validator)
+- [Step 11 — Sync the Node](#step-11--sync-the-node)
+- [Step 12 — Start the Node](#step-12--start-the-node)
+- [Step 13 — Create a Wallet](#step-13--create-a-wallet)
+- [Step 14 — Register as a Validator](#step-14--register-as-a-validator)
 - [Monitoring the Node](#monitoring-the-node)
 - [Useful Commands](#useful-commands)
 - [Staying Updated](#staying-updated)
@@ -56,6 +58,19 @@
 | Network | 100 Mbps | 1 Gbps |
 
 > ⚠️ Disk usage grows over time. Plan for long-term storage growth if running an archival node.
+
+---
+
+## Network Endpoints
+
+Public endpoints operated by HazenNetworkSolutions:
+
+| Type | Endpoint |
+|---|---|
+| RPC | `https://atomone-mainnet-rpc.hazennetworksolutions.com` |
+| REST API | `https://atomone-mainnet-api.hazennetworksolutions.com` |
+| Explorer | https://explorer.hazennetworksolutions.com/atomone-mainnet/ |
+| GitHub | https://github.com/atomone-hub/atomone |
 
 ---
 
@@ -84,11 +99,11 @@ sudo apt install -y curl git wget htop tmux build-essential jq make lz4 gcc unzi
 
 ## Step 3 — Install Go
 
-AtomOne v4.0.0 requires **Go 1.22+**:
+AtomOne v4.1.0 requires **Go 1.26.4**. `make build` compares the installed Go version with `go.mod` and stops if they are not exactly the same:
 
 ```bash
 cd $HOME
-VER="1.22.10"
+VER="1.26.4"
 wget "https://golang.org/dl/go$VER.linux-amd64.tar.gz"
 sudo rm -rf /usr/local/go
 sudo tar -C /usr/local -xzf "go$VER.linux-amd64.tar.gz"
@@ -105,7 +120,7 @@ Verify the installation:
 go version
 ```
 
-Expected output: `go version go1.22.10 linux/amd64`
+Expected output: `go version go1.26.4 linux/amd64`
 
 ---
 
@@ -116,16 +131,18 @@ cd $HOME
 rm -rf atomone
 git clone https://github.com/atomone-hub/atomone
 cd atomone
-git checkout v4.0.0
+git checkout v4.1.0
 make build
 
-mkdir -p $HOME/.atomone/cosmovisor/genesis/bin
-mv build/atomoned $HOME/.atomone/cosmovisor/genesis/bin/
+mkdir -p $HOME/.atomone/cosmovisor/upgrades/v4/bin
+mv build/atomoned $HOME/.atomone/cosmovisor/upgrades/v4/bin/
 rm -rf build
 
-ln -s $HOME/.atomone/cosmovisor/genesis $HOME/.atomone/cosmovisor/current -f
-sudo ln -s $HOME/.atomone/cosmovisor/current/bin/atomoned /usr/local/bin/atomoned -f
+ln -sfn $HOME/.atomone/cosmovisor/upgrades/v4 $HOME/.atomone/cosmovisor/current
+sudo ln -sfn $HOME/.atomone/cosmovisor/current/bin/atomoned /usr/local/bin/atomoned
 ```
+
+> The binary goes into `cosmovisor/upgrades/v4` (the name of the latest on-chain upgrade) instead of `genesis`, because the node starts from a recent snapshot (Step 11) and Cosmovisor must already be on that upgrade.
 
 Verify:
 
@@ -133,16 +150,20 @@ Verify:
 atomoned version
 ```
 
-Expected output: `v4.0.0`
+Expected output: `v4.1.0`
 
-> **Alternatively**, download the pre-built binary directly:
+> **Alternatively**, download the pre-built binary and verify its checksum:
 > ```bash
-> wget -O atomoned https://github.com/atomone-hub/atomone/releases/download/v4.0.0/atomoned-v4.0.0-linux-amd64
-> chmod +x atomoned
-> mkdir -p $HOME/.atomone/cosmovisor/genesis/bin
-> mv atomoned $HOME/.atomone/cosmovisor/genesis/bin/
-> ln -s $HOME/.atomone/cosmovisor/genesis $HOME/.atomone/cosmovisor/current -f
-> sudo ln -s $HOME/.atomone/cosmovisor/current/bin/atomoned /usr/local/bin/atomoned -f
+> cd $HOME
+> wget https://github.com/atomone-hub/atomone/releases/download/v4.1.0/atomoned-v4.1.0-linux-amd64
+> wget https://github.com/atomone-hub/atomone/releases/download/v4.1.0/SHA256SUMS-v4.1.0.txt
+> sha256sum --ignore-missing -c SHA256SUMS-v4.1.0.txt   # must print: OK
+> chmod +x atomoned-v4.1.0-linux-amd64
+> mkdir -p $HOME/.atomone/cosmovisor/upgrades/v4/bin
+> mv atomoned-v4.1.0-linux-amd64 $HOME/.atomone/cosmovisor/upgrades/v4/bin/atomoned
+> rm SHA256SUMS-v4.1.0.txt
+> ln -sfn $HOME/.atomone/cosmovisor/upgrades/v4 $HOME/.atomone/cosmovisor/current
+> sudo ln -sfn $HOME/.atomone/cosmovisor/current/bin/atomoned /usr/local/bin/atomoned
 > ```
 
 ---
@@ -229,8 +250,10 @@ wget -O $HOME/.atomone/config/genesis.json \
   https://atomone.fra1.digitaloceanspaces.com/atomone-1/genesis.json
 
 wget -O $HOME/.atomone/config/addrbook.json \
-  https://raw.githubusercontent.com/hazennetworksolutions/atomone-mainnet/refs/heads/main/addrbook.json
+  https://server-3.itrocket.net/mainnet/atomone/addrbook.json
 ```
+
+> The address book is refreshed regularly by [ITRocket](https://itrocket.net).
 
 Verify genesis checksum:
 
@@ -263,9 +286,11 @@ s%:26660%:${ATOMONE_PORT}660%g" $HOME/.atomone/config/config.toml
 ### Gas Prices
 
 ```bash
-sed -i 's|minimum-gas-prices =.*|minimum-gas-prices = "0.025uatone,0.025uphoton"|g' \
+sed -i 's|minimum-gas-prices =.*|minimum-gas-prices = "0.01uatone,0.01uphoton"|g' \
   $HOME/.atomone/config/app.toml
 ```
+
+> Transaction fees on AtomOne are paid in **PHOTON** (`uphoton`). ATONE (`uatone`) is accepted as a fee only for `MsgMintPhoton`. The chain's `x/dynamicfee` module is enabled and sets the required gas price on-chain (minimum base price `0.01uphoton`), so this local value is only a fallback.
 
 ### Pruning
 
@@ -292,17 +317,38 @@ sed -i -e "s/^indexer *=.*/indexer = \"null\"/" $HOME/.atomone/config/config.tom
 ## Step 10 — Configure Seeds and Peers
 
 ```bash
-SEEDS="f19d9e0f8d48119aa4cafde65de923ae2c29181a@atomone-mainnet-seed.itrocket.net:61656"
-PEERS="ed0e36c57122184ab05b6c635b2f2adf592bfa0c@atomone-mainnet-peer.itrocket.net:61657,5d913650738a081aa02631a7f108dc7812330f0b@37.27.129.24:13656,2a3530e9778122cf9301fb034f6c92d9842049d3@46.166.143.72:26656,706a835221dcc171afa14429fac536d6b5a3736d@63.250.54.71:26656,4ef48d2cc03b332f9a711fc65dc0453839f9040d@8.52.153.92:61656,752bb5f1c914c5294e0844ddc908548115c1052c@65.108.236.5:14556,d3adcf9eee8665ee2d3108f721b3613cdd18c3a3@23.227.223.49:26656,8391dab9a9ece4e3f80e06512bdd1a84af5f257f@95.217.36.103:14556,61b7861a468dfa84532526afd98bea81bf41a874@121.78.247.244:16656,37201c92625df2814a55129f73f10ab6aa2edc35@185.16.39.137:27396"
+SEEDS="8542cd7e6bf9d260fef543bc49e59be5a3fa9074@seed.publicnode.com:26656,f19d9e0f8d48119aa4cafde65de923ae2c29181a@atomone-mainnet-seed.itrocket.net:61656,258f523c96efde50d5fe0a9faeea8a3e83be22ca@seed.atomone-1.atomone.aviaone.com:10293,57e11247cd5c12420c37e68fe3157bc51ca84ca3@mainnet.seednode.citizenweb3.com:26756,08bc9afd0cac4ae6cf8f1877920b0cc7e58a6f42@seeds.tendermint.roomit.xyz:40011"
+PEERS="57e11247cd5c12420c37e68fe3157bc51ca84ca3@78.46.79.242:26756,eec666a28728bad46a31fd352cc61bc5998efc1d@116.202.156.139:26706,13745b16a6e037d9282c7d77980f05f20c4cbd41@mainnet-atomone.konsortech.xyz:12656,515ceece87f911801d53ebb873ac1cf7ead53f3e@rpc.atomone.indonode.net:30656,2633ca24776531e8c6a948a6a0d56a83bda02354@atomone-mainnet-peer.oshvank.xyz:55656,94341185b259fee57dad87ff6261d224e8c92fd9@195.201.160.23:15656,6ec1488c456256ad56946ccd4c5adb8c5c433f63@5.9.95.101:30656"
 
 sed -i -e "/^\[p2p\]/,/^\[/{s/^[[:space:]]*seeds *=.*/seeds = \"$SEEDS\"/}" \
        -e "/^\[p2p\]/,/^\[/{s/^[[:space:]]*persistent_peers *=.*/persistent_peers = \"$PEERS\"/}" \
        $HOME/.atomone/config/config.toml
 ```
 
+> Seeds and peers are taken from the [Cosmos Chain Registry](https://github.com/cosmos/chain-registry) and [atomone-hub/networks](https://github.com/atomone-hub/networks/tree/master/atomone-1).
+
 ---
 
-## Step 11 — Start the Node
+## Step 11 — Sync the Node
+
+AtomOne has gone through several chain upgrades, so syncing from genesis means running every historical binary in turn (see [atomone-hub/networks](https://github.com/atomone-hub/networks/tree/master/atomone-1)). The fastest way to join is a recent pruned snapshot (~1.6 GB, provided by [ITRocket](https://itrocket.net) and refreshed every few hours):
+
+```bash
+cp $HOME/.atomone/data/priv_validator_state.json $HOME/.atomone/priv_validator_state.json.backup
+rm -rf $HOME/.atomone/data
+
+SNAP_NAME=$(curl -s https://server-3.itrocket.net/mainnet/atomone/.current_state.json | jq -r .snapshot_name)
+echo "Snapshot: $SNAP_NAME"
+curl -L https://server-3.itrocket.net/mainnet/atomone/$SNAP_NAME | lz4 -dc - | tar -xf - -C $HOME/.atomone
+
+mv $HOME/.atomone/priv_validator_state.json.backup $HOME/.atomone/data/priv_validator_state.json
+```
+
+> ⚠️ On an existing validator, stop the service first (`sudo systemctl stop atomoned`) and always keep your own `priv_validator_state.json` as shown above.
+
+---
+
+## Step 12 — Start the Node
 
 ```bash
 sudo systemctl start atomoned
@@ -320,14 +366,14 @@ The service should show `active (running)`.
 Check sync status:
 
 ```bash
-atomoned status 2>&1 | jq .SyncInfo
+atomoned status 2>&1 | jq .sync_info
 ```
 
 Wait until `catching_up` is `false` before proceeding to validator registration.
 
 ---
 
-## Step 12 — Create a Wallet
+## Step 13 — Create a Wallet
 
 ```bash
 atomoned keys add wallet
@@ -347,11 +393,22 @@ Check your balance:
 atomoned query bank balances $(atomoned keys show wallet -a)
 ```
 
+### Mint PHOTON for transaction fees
+
+Every transaction except `MsgMintPhoton` pays its fee in PHOTON. If the wallet only holds ATONE, mint a small amount of PHOTON first. ⚠️ **Minting burns the ATONE permanently.** Check the current rate before minting:
+
+```bash
+atomoned query photon conversion-rate
+
+atomoned tx photon mint wallet 1000000uatone \
+  --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.01uatone -y
+```
+
 ---
 
-## Step 13 — Register as a Validator
+## Step 14 — Register as a Validator
 
-> ⚠️ The node must be **fully synced** and you must have **ATONE tokens** before creating a validator.
+> ⚠️ The node must be **fully synced** and you must have **ATONE** (self-delegation) and **PHOTON** (fees) before creating a validator.
 
 ### Get your pubkey:
 
@@ -379,6 +436,8 @@ cat > $HOME/validator.json << EOF
 EOF
 ```
 
+> AtomOne enforces a chain-wide commission of exactly **5%** (`min_commission_rate` = `max_commission_rate` = `0.05`), so keep `commission-rate` at `0.05`.
+
 ### Submit the transaction:
 
 ```bash
@@ -386,10 +445,12 @@ atomoned tx staking create-validator $HOME/validator.json \
   --from wallet \
   --chain-id atomone-1 \
   --gas auto \
-  --gas-adjustment 1.4 \
-  --fees 500uatone \
+  --gas-adjustment 1.5 \
+  --gas-prices 0.02uphoton \
   -y
 ```
+
+> `0.02uphoton` is twice the current on-chain base gas price. If the network is busy, check the required price with `atomoned query dynamicfee gas-price uphoton` and raise `--gas-prices` accordingly.
 
 ### Verify your validator:
 
@@ -404,7 +465,7 @@ atomoned query staking validator $(atomoned keys show wallet --bech val -a)
 ### Watch live block commits:
 
 ```bash
-sudo journalctl -u atomoned -f --no-pager | grep "committed block"
+sudo journalctl -u atomoned -f --no-pager | grep "committed state"
 ```
 
 ### Full logs:
@@ -416,7 +477,7 @@ sudo journalctl -u atomoned -f --no-pager
 ### Sync status:
 
 ```bash
-atomoned status 2>&1 | jq .SyncInfo
+atomoned status 2>&1 | jq .sync_info
 ```
 
 ### Service management:
@@ -447,6 +508,9 @@ atomoned keys show wallet -a
 
 # Check balance
 atomoned query bank balances $(atomoned keys show wallet -a)
+
+# Current on-chain gas price for fees
+atomoned query dynamicfee gas-price uphoton
 ```
 
 ### Staking
@@ -454,15 +518,15 @@ atomoned query bank balances $(atomoned keys show wallet -a)
 ```bash
 # Delegate tokens
 atomoned tx staking delegate $(atomoned keys show wallet --bech val -a) 1000000uatone \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 
 # Redelegate tokens
 atomoned tx staking redelegate $(atomoned keys show wallet --bech val -a) <NEW_VALOPER> 1000000uatone \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 
 # Undelegate tokens
 atomoned tx staking unbond $(atomoned keys show wallet --bech val -a) 1000000uatone \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 ```
 
 ### Rewards
@@ -470,11 +534,11 @@ atomoned tx staking unbond $(atomoned keys show wallet --bech val -a) 1000000uat
 ```bash
 # Withdraw all rewards
 atomoned tx distribution withdraw-all-rewards \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 
 # Withdraw commission
 atomoned tx distribution withdraw-rewards $(atomoned keys show wallet --bech val -a) --commission \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 ```
 
 ### Governance
@@ -483,9 +547,9 @@ atomoned tx distribution withdraw-rewards $(atomoned keys show wallet --bech val
 # List proposals
 atomoned query gov proposals
 
-# Vote on a proposal
+# Vote on a proposal (options: yes, no, abstain)
 atomoned tx gov vote 1 yes \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 ```
 
 ### Validator Operations
@@ -495,11 +559,11 @@ atomoned tx gov vote 1 yes \
 atomoned tx staking edit-validator \
   --new-moniker "NEW_MONIKER" \
   --identity "" \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 
 # Unjail validator
 atomoned tx slashing unjail \
-  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.4 --fees 500uatone -y
+  --from wallet --chain-id atomone-1 --gas auto --gas-adjustment 1.5 --gas-prices 0.02uphoton -y
 
 # Check validator signing info
 atomoned query slashing signing-info $(atomoned comet show-validator)
@@ -511,17 +575,52 @@ atomoned query slashing signing-info $(atomoned comet show-validator)
 
 Follow these channels to stay informed about upgrades and announcements:
 
-- Discord: [AtomOne Developer Discord](https://discord.gg/atomone)
+- Discord: [AtomOne Discord](https://discord.com/invite/atomone)
 - GitHub Releases: [atomone-hub/atomone Releases](https://github.com/atomone-hub/atomone/releases)
 - Official Docs: [docs.atom.one](https://docs.atom.one/guides/node-guide/)
+- Network info and upgrade history: [atomone-hub/networks](https://github.com/atomone-hub/networks/tree/master/atomone-1)
 
-### Upgrade with Cosmovisor (example: v5.0.0)
+### Latest Upgrade: v4.0.x → v4.1.0
+
+v4.1.0 is a drop-in patch release of the `v4` upgrade (block 9,550,000). There is no governance proposal or halt height: build the new binary, replace it and restart. Go 1.26.4 is required (Step 3).
 
 ```bash
-mkdir -p $HOME/.atomone/cosmovisor/upgrades/v5/bin
-wget -O $HOME/.atomone/cosmovisor/upgrades/v5/bin/atomoned \
-  https://github.com/atomone-hub/atomone/releases/download/v5.0.0/atomoned-v5.0.0-linux-amd64
-chmod +x $HOME/.atomone/cosmovisor/upgrades/v5/bin/atomoned
+cd $HOME
+rm -rf atomone
+git clone https://github.com/atomone-hub/atomone
+cd atomone
+git checkout v4.1.0
+make build
+
+readlink -f $HOME/.atomone/cosmovisor/current   # should end with /upgrades/v4
+
+sudo systemctl stop atomoned
+mv build/atomoned $HOME/.atomone/cosmovisor/upgrades/v4/bin/atomoned
+rm -rf build
+sudo systemctl start atomoned
+
+atomoned version   # v4.1.0
+sudo journalctl -u atomoned -f --no-pager -o cat
+```
+
+### Future Upgrades with Cosmovisor
+
+Take the upgrade name from the on-chain plan and the release tag from the proposal, then prepare the binary before the upgrade height:
+
+```bash
+atomoned query upgrade plan
+
+PLAN_NAME="<plan name>"     # e.g. the "name" field of the plan above
+RELEASE="<release tag>"     # e.g. the tag announced in the proposal
+
+cd $HOME/atomone
+git fetch --tags
+git checkout $RELEASE
+make build
+
+mkdir -p $HOME/.atomone/cosmovisor/upgrades/$PLAN_NAME/bin
+mv build/atomoned $HOME/.atomone/cosmovisor/upgrades/$PLAN_NAME/bin/
+$HOME/.atomone/cosmovisor/upgrades/$PLAN_NAME/bin/atomoned version
 ```
 
 Cosmovisor will automatically switch to the new binary at the upgrade block height.
